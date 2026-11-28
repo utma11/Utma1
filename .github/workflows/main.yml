@@ -1,0 +1,46 @@
+name: Cloud PC by TECH Decode
+
+on:
+  workflow_dispatch:
+    inputs:
+      ngrok_token:
+        description: 'Ngrok Auth Token'
+        required: true
+      rdp_password:
+        description: 'RDP Password'
+        required: true
+        default: 'TechDecode@123'
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 360
+
+    steps:
+      - name: Download Ngrok
+        run: |
+          Invoke-WebRequest -Uri "https://equinox.io" -OutFile "ngrok.zip"
+          Expand-Archive -Path "ngrok.zip" -DestinationPath "C:\ngrok" -Force
+
+      - name: Configure Windows RDP & User
+        run: |
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -name "fDenyTSConnections" -Value 0
+          Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -name "UserAuthentication" -Value 1
+          net user runneradmin "${{ github.event.inputs.rdp_password }}"
+
+      - name: Start Ngrok Tunnel
+        run: |
+          C:\ngrok\ngrok.exe config add-authtoken "${{ github.event.inputs.ngrok_token }}"
+          Start-Process -FilePath "C:\ngrok\ngrok.exe" -ArgumentList "tcp 3389" -NoNewWindow
+          Start-Sleep -Seconds 5
+          $tunnels = Invoke-RestMethod -Uri "http://127.0.0"
+          $public_url = $tunnels.tunnels[0].public_url
+          Write-Host "=========================================="
+          Write-Host "RDP Address: $($public_url -replace 'tcp://', '')"
+          Write-Host "Username: runneradmin"
+          Write-Host "Password: ${{ github.event.inputs.rdp_password }}"
+          Write-Host "=========================================="
+
+      - name: Keep Session Alive (6 Hours)
+        run: Start-Sleep -Seconds 21600
